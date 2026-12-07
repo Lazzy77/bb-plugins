@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
   experimental_useSidebarThreadSplit,
@@ -237,6 +237,65 @@ function PairKeeper() {
   return null;
 }
 
+const tokenFormat = new Intl.NumberFormat("ru-RU", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+function ThreadContextUsage({ threadId }: { threadId: string }) {
+  const sdk = useSdk();
+  type Usage = Awaited<ReturnType<typeof sdk.threads.context>>["usage"];
+  const [usage, setUsage] = useState<Usage>(null);
+
+  useEffect(() => {
+    const lifetime = new AbortController();
+    let pending = false;
+    const refresh = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const { usage } = await sdk.threads.context({
+          threadId,
+          signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]),
+        });
+        if (!lifetime.signal.aborted) setUsage(usage);
+      } catch {
+        if (!lifetime.signal.aborted) setUsage(null);
+      } finally {
+        pending = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      lifetime.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [sdk, threadId]);
+
+  const valid = usage && usage.modelContextWindow > 0;
+  const percent = valid ? Math.min(100, Math.round(100 * usage.usedTokens / usage.modelContextWindow)) : null;
+  return (
+    <div className="whitespace-nowrap text-xs font-medium tabular-nums">
+      {valid ? (
+        <span title={`${usage.usedTokens.toLocaleString("ru-RU")} из ${usage.modelContextWindow.toLocaleString("ru-RU")} токенов`}>
+          Контекст {usage.estimated ? "≈" : ""}{percent}% · {tokenFormat.format(usage.usedTokens)} из {tokenFormat.format(usage.modelContextWindow)}
+        </span>
+      ) : "Контекст —"}
+    </div>
+  );
+}
+
 export default definePluginApp((app) => {
+  app.slots.experimental_threadContextItem({
+    id: "context-usage",
+    title: "Использование контекста",
+    group: "0_context_usage",
+    banner: {
+      summary: ({ threadId }) => <ThreadContextUsage key={threadId} threadId={threadId} />,
+    },
+  });
   app.slots.experimental_appOverlay({ id: "pair-keeper", component: PairKeeper });
 });

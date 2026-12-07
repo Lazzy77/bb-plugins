@@ -22,6 +22,10 @@ newly opened lone thread closes the other panes.
 
 Every decision is traced to the plugin log (`bb plugin logs thread-pairs`).
 
+Each visible thread shows its context usage directly above the message input, including in a
+single pane. It refreshes every five seconds from BB’s recorded measurements.
+Hover for exact token counts. A dash means usage is unavailable.
+
 ## How it works
 
 `app.tsx` mounts an invisible overlay that watches the split layout
